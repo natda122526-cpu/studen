@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f8fc">
+  <title>ระบบจัดการข้อมูลนักเรียน</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#dashboard" data-page-link="dashboard" aria-label="ไปหน้าภาพรวม">
+      <span class="brand-mark">SC</span><span><strong>Student Care</strong><small>ระบบจัดการข้อมูลนักเรียน</small></span>
+    </a>
+    <span class="demo-badge"><span class="dot"></span> </span>
+  </header>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="เมนูหลัก">
+      <p class="nav-caption">เมนูหลัก</p>
+      <nav class="nav-list">
+        <button class="nav-link active" type="button" data-page="dashboard"><span>▦</span> ภาพรวม</button>
+        <button class="nav-link" type="button" data-page="students"><span>♧</span> รายชื่อนักเรียน</button>
+        <button class="nav-link" type="button" data-page="attendance"><span>✓</span> เช็กชื่อประจำวัน</button>
+        <button class="nav-link" type="button" data-page="statistics"><span>▥</span> สถิติการเข้าเรียน</button>
+      </nav>
+      <div class="sidebar-note"><strong></strong><pข้อมูลจัดเก็บไว้ในเบราว์เซอร์นี้เท่านั้น</p></div>
+    </aside>
+    <main class="main-content">
+      <section id="dashboardPage" class="page" aria-labelledby="dashboardTitle">
+        <div class="page-heading"><div><p class="eyebrow">STUDENT CARE</p><h1 id="dashboardTitle">ภาพรวม</h1><p>ยินดีต้อนรับสู่ระบบจัดการข้อมูลนักเรียน</p></div></div>
+        <div class="stats-grid">
+          <article class="stat-card"><span class="stat-icon blue">♧</span><div><p>นักเรียนทั้งหมด</p><strong id="totalCount">0</strong><small>คน</small></div></article>
+          <article class="stat-card"><span class="stat-icon yellow">●</span><div><p>กลุ่มสีเหลือง</p><strong id="yellowCount">0</strong><small>คน</small></div></article>
+          <article class="stat-card"><span class="stat-icon red">●</span><div><p>กลุ่มสีแดง</p><strong id="redCount">0</strong><small>คน</small></div></article>
+          <article class="stat-card"><span class="stat-icon green">✓</span><div><p>มาเรียนวันนี้</p><strong id="presentCount">0</strong><small>คน</small></div></article>
+        </div>
+        <section class="panel"><div class="panel-heading"><div><h2>เมนูด่วน</h2><p>เลือกส่วนที่ต้องการใช้งาน</p></div></div><div class="quick-grid">
+          <button class="quick-card" type="button" data-page="students"><span>👥</span><strong>รายชื่อนักเรียน</strong><small>ค้นหา เพิ่ม หรือแก้ไขข้อมูล</small></button>
+          <button class="quick-card" type="button" data-page="attendance"><span>📋</span><strong>เช็กชื่อประจำวัน</strong><small>บันทึกสถานะเข้าเรียน</small></button>
+          <button class="quick-card" type="button" data-page="statistics"><span>📈</span><strong>สถิติการเข้าเรียน</strong><small>สรุปผลตามวันที่เลือก</small></button>
+        </div></section>
+        <section class="panel"><div class="panel-heading"><div><h2>ภาพรวมนักเรียน</h2><p>จำนวนนักเรียนตามระดับชั้น</p></div></div><div id="gradeSummary" class="grade-summary"></div></section>
+      </section>
+
+      <section id="studentsPage" class="page" hidden aria-labelledby="studentsTitle">
+        <div class="page-heading heading-row"><div><p class="eyebrow">STUDENT DIRECTORY</p><h1 id="studentsTitle">รายชื่อนักเรียน</h1><p>ค้นหาและจัดการข้อมูลนักเรียนในระบบ</p></div><button class="primary-button" type="button" id="addStudentButton">＋ เพิ่มนักเรียน</button></div>
+        <section class="panel">
+          <div class="toolbar"><label class="search-box"><span>⌕</span><input id="searchInput" type="search" placeholder="ค้นหาชื่อหรือเลขประจำตัว" autocomplete="off"></label></div>
+          <div class="filter-tabs level-tabs" role="group" aria-label="เลือกระดับชั้น"><button type="button" class="filter-tab active" data-level="ทั้งหมด">ทุกระดับ</button><button type="button" class="filter-tab" data-level="ม.ต้น">ม.ต้น</button><button type="button" class="filter-tab" data-level="ม.ปลาย">ม.ปลาย</button></div>
+          <div class="filter-tabs color-tabs" role="group" aria-label="กรองตามกลุ่มสี"><button type="button" class="filter-tab active" data-color="ทั้งหมด">ทั้งหมด <span data-color-count="ทั้งหมด">0</span></button><button type="button" class="filter-tab" data-color="สีเหลือง">สีเหลือง <span data-color-count="สีเหลือง">0</span></button><button type="button" class="filter-tab" data-color="สีแดง">สีแดง <span data-color-count="สีแดง">0</span></button></div>
+          <div class="table-wrap"><table><thead><tr><th>เลขประจำตัว</th><th>ชื่อ-นามสกุล</th><th>ระดับ</th><th>ห้อง</th><th>กลุ่มสี</th><th class="actions-heading">จัดการ</th></tr></thead><tbody id="studentList"></tbody></table></div><div class="table-footer" id="studentResultCount"></div>
+        </section>
+      </section>
+
+      <section id="attendancePage" class="page" hidden aria-labelledby="attendanceTitle">
+        <div class="page-heading"><p class="eyebrow">DAILY ATTENDANCE</p><h1 id="attendanceTitle">เช็กชื่อประจำวัน</h1><p>บันทึกและแก้ไขสถานะได้ตามวันที่เลือก</p></div>
+        <section class="panel"><div class="attendance-toolbar"><label class="select-label"><span>วันที่</span><input id="attendanceDate" type="date"></label><div id="attendanceSummary" class="attendance-summary"></div></div>
+          <div class="filter-tabs level-tabs" role="group" aria-label="เลือกระดับชั้นสำหรับเช็กชื่อ"><button type="button" class="filter-tab active" data-level="ทั้งหมด">ทุกระดับ</button><button type="button" class="filter-tab" data-level="ม.ต้น">ม.ต้น</button><button type="button" class="filter-tab" data-level="ม.ปลาย">ม.ปลาย</button></div>
+          <div class="filter-tabs color-tabs" role="group" aria-label="กรองรายชื่อตามกลุ่มสี"><button type="button" class="filter-tab active" data-color="ทั้งหมด">ทั้งหมด <span data-color-count="ทั้งหมด">0</span></button><button type="button" class="filter-tab" data-color="สีเหลือง">สีเหลือง <span data-color-count="สีเหลือง">0</span></button><button type="button" class="filter-tab" data-color="สีแดง">สีแดง <span data-color-count="สีแดง">0</span></button></div>
+          <div class="table-wrap"><table><thead><tr><th>เลขประจำตัว</th><th>ชื่อ-นามสกุล</th><th>ระดับ / ห้อง</th><th>กลุ่มสี</th><th>สถานะ</th></tr></thead><tbody id="attendanceList"></tbody></table></div></section>
+      </section>
+
+      <section id="statisticsPage" class="page" hidden aria-labelledby="statisticsTitle">
+        <div class="page-heading"><p class="eyebrow">ATTENDANCE REPORT</p><h1 id="statisticsTitle">สถิติการเข้าเรียน</h1><p>สรุปสถานะการเข้าเรียนของวันที่เลือก</p></div>
+        <section class="panel"><div class="attendance-toolbar"><label class="select-label"><span>วันที่</span><input id="statisticsDate" type="date"></label><p class="muted" id="statisticsLabel"></p></div>
+          <section class="level-report"><div class="panel-heading"><div><h2>มัธยมศึกษาตอนต้น</h2><p id="juniorTotal"></p></div></div><div id="juniorStatsCards" class="stats-grid report-grid"></div><div id="juniorBars" class="attendance-bars"></div></section>
+          <section class="level-report"><div class="panel-heading"><div><h2>มัธยมศึกษาตอนปลาย</h2><p id="seniorTotal"></p></div></div><div id="seniorStatsCards" class="stats-grid report-grid"></div><div id="seniorBars" class="attendance-bars"></div></section>
+        </section>
+      </section>
+      <footer class="footer-note"> <span>•</span> </footer>
+    </main>
+  </div>
+
+  <dialog id="studentDialog" class="student-dialog">
+    <form id="studentForm" method="dialog" novalidate>
+      <div class="dialog-heading"><div><p class="eyebrow">STUDENT DETAILS</p><h2 id="dialogTitle">เพิ่มนักเรียน</h2></div><button type="button" class="icon-button" id="closeDialogButton" aria-label="ปิด">×</button></div>
+      <input type="hidden" id="studentId">
+      <label>เลขประจำตัว<input id="studentCode" name="code" inputmode="numeric" maxlength="12" required></label>
+      <label>ชื่อ-นามสกุล<input id="studentName" name="name" maxlength="80" required></label>
+      <div class="form-row"><label>ระดับ<select id="studentLevel" name="level"><option>ม.ต้น</option><option>ม.ปลาย</option></select></label><label>ชั้นปี<select id="studentGrade" name="grade"></select></label><label>ห้อง<input id="studentRoom" name="room" inputmode="numeric" maxlength="4" required></label></div>
+      <label>กลุ่มสี<select id="studentColor" name="color"><option>สีเหลือง</option><option>สีแดง</option></select></label>
+      <p class="form-error" id="formError" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary-button" id="cancelDialogButton">ยกเลิก</button><button type="submit" class="primary-button">บันทึกข้อมูล</button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,190 @@
+"use strict";
+
+(() => {
+  const STORAGE_KEY = "studentAttendanceDemo";
+  const ATTENDANCE_KEY = "studentAttendanceRecordsDemo";
+  const firstNames = ["กิตติ", "ธนกร", "ณัฐวุฒิ", "พีรพัฒน์", "ภัทร", "ปภังกร", "ศุภกร", "ธีรภัทร", "ณัฐพล", "วรเมธ", "ปุณณวิช", "ชยพล", "ธนภัทร", "กัญญารัตน์", "พิมพ์ชนก", "ณัฐธิดา", "ศิริพร", "วริศรา", "ปวีณ์นุช", "สุชาดา"];
+  const lastNames = ["ใจดี", "สุขสันต์", "แสงทอง", "บุญมี", "วงศ์ดี", "ศรีสุข", "พูนทรัพย์", "มั่นคง", "แก้วประเสริฐ", "ชัยมงคล"];
+  const groups = [
+    { level: "ม.ต้น", color: "สีเหลือง", count: 61 },
+    { level: "ม.ต้น", color: "สีแดง", count: 9 },
+    { level: "ม.ปลาย", color: "สีเหลือง", count: 16 },
+    { level: "ม.ปลาย", color: "สีแดง", count: 7 }
+  ];
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const safeGet = (key, fallback) => {
+    try { const value = localStorage.getItem(key); return value ? JSON.parse(value) : fallback; }
+    catch { return fallback; }
+  };
+  const safeSet = (key, value) => {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch { showToast("บันทึกไม่สำเร็จ พื้นที่จัดเก็บของเบราว์เซอร์อาจเต็ม"); return false; }
+  };
+  function createDemoStudents() {
+    const list = []; let id = 1;
+    groups.forEach(group => {
+      for (let i = 0; i < group.count; i++, id++) {
+        const grade = group.level === "ม.ต้น" ? (i % 3) + 1 : (i % 3) + 4;
+        list.push({ id, code: String(10000 + id), name: `${firstNames[(id - 1) % firstNames.length]} ${lastNames[(id - 1) % lastNames.length]}`, level: group.level, grade: `ม.${grade}`, room: String((i % 6) + 1), color: group.color });
+      }
+    });
+    return list;
+  }
+  let students = safeGet(STORAGE_KEY, null);
+  if (!Array.isArray(students)) students = createDemoStudents();
+  let attendance = safeGet(ATTENDANCE_KEY, {});
+  if (!attendance || typeof attendance !== "object" || Array.isArray(attendance)) attendance = {};
+  let selectedColor = "ทั้งหมด";
+  let selectedLevel = "ทั้งหมด";
+  let toastTimer;
+
+  function localDateString(date = new Date()) {
+    const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 10);
+  }
+  function showToast(message) {
+    const toast = $("#toast"); if (!toast) return;
+    toast.textContent = message; toast.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+  }
+  function saveStudents() { safeSet(STORAGE_KEY, students); }
+  function saveAttendance() { safeSet(ATTENDANCE_KEY, attendance); }
+  function statusFor(date, studentId) { return attendance[date]?.[studentId] || "มา"; }
+  function countStatus(date, status) { return students.filter(student => statusFor(date, student.id) === status).length; }
+  function studentsAtSelectedLevel() { return students.filter(student => selectedLevel === "ทั้งหมด" || student.level === selectedLevel); }
+  function updateFilterControls() {
+    const levelStudents = studentsAtSelectedLevel();
+    $$('[data-level]').forEach(button => button.classList.toggle("active", button.dataset.level === selectedLevel));
+    $$('[data-color]').forEach(button => button.classList.toggle("active", button.dataset.color === selectedColor));
+    $$('[data-color-count]').forEach(count => {
+      const color = count.dataset.colorCount;
+      count.textContent = color === "ทั้งหมด" ? levelStudents.length : levelStudents.filter(student => student.color === color).length;
+    });
+  }
+
+  function showPage(name) {
+    const pageIds = { dashboard: "dashboardPage", students: "studentsPage", attendance: "attendancePage", statistics: "statisticsPage" };
+    if (!pageIds[name]) return;
+    Object.entries(pageIds).forEach(([key, id]) => { const page = document.getElementById(id); if (page) page.hidden = key !== name; });
+    $$("[data-page]").forEach(button => button.classList.toggle("active", button.dataset.page === name));
+    $$("[data-page-link]").forEach(link => link.classList.toggle("active", link.dataset.pageLink === name));
+    if (name === "students") renderStudents();
+    if (name === "attendance") renderAttendance();
+    if (name === "statistics") renderStatistics();
+  }
+  function updateDashboard() {
+    $("#totalCount").textContent = students.length;
+    $("#yellowCount").textContent = students.filter(s => s.color === "สีเหลือง").length;
+    $("#redCount").textContent = students.filter(s => s.color === "สีแดง").length;
+    $("#presentCount").textContent = countStatus(localDateString(), "มา");
+    $("#gradeSummary").replaceChildren();
+    ["ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6"].forEach(grade => {
+      const item = document.createElement("div"); item.className = "grade-item";
+      const title = document.createElement("strong"); title.textContent = grade;
+      const count = document.createElement("span"); count.textContent = `${students.filter(s => s.grade === grade).length} คน`;
+      item.append(title, count); $("#gradeSummary").append(item);
+    });
+  }
+  function renderStudents() {
+    const query = $("#searchInput").value.trim().toLocaleLowerCase("th");
+    const filtered = studentsAtSelectedLevel().filter(student => (selectedColor === "ทั้งหมด" || student.color === selectedColor) && `${student.code} ${student.name} ${student.grade} ${student.room}`.toLocaleLowerCase("th").includes(query));
+    const body = $("#studentList"); body.replaceChildren();
+    if (filtered.length === 0) {
+      const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 6; cell.textContent = "ไม่พบรายชื่อนักเรียน"; row.append(cell); body.append(row);
+    }
+    filtered.forEach(student => {
+      const row = document.createElement("tr");
+      [student.code, student.name, student.grade, student.room].forEach(value => { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); });
+      const colorCell = document.createElement("td"); const pill = document.createElement("span"); pill.className = `color-pill ${student.color === "สีแดง" ? "red" : "yellow"}`; pill.textContent = student.color; colorCell.append(pill); row.append(colorCell);
+      const actions = document.createElement("td"); actions.className = "actions-heading"; const wrapper = document.createElement("div"); wrapper.className = "row-actions";
+      const edit = document.createElement("button"); edit.type = "button"; edit.className = "text-button"; edit.textContent = "แก้ไข"; edit.addEventListener("click", () => openStudentDialog(student));
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "text-button delete"; remove.textContent = "ลบ"; remove.addEventListener("click", () => deleteStudent(student));
+      wrapper.append(edit, remove); actions.append(wrapper); row.append(actions); body.append(row);
+    });
+    updateFilterControls();
+    $("#studentResultCount").textContent = `แสดง ${filtered.length} จาก ${studentsAtSelectedLevel().length} คน`;
+  }
+  function deleteStudent(student) {
+    if (!window.confirm(`ต้องการลบข้อมูลของ ${student.name} ใช่หรือไม่?`)) return;
+    students = students.filter(item => item.id !== student.id);
+    Object.values(attendance).forEach(day => { if (day && typeof day === "object") delete day[student.id]; });
+    saveStudents(); saveAttendance(); updateDashboard(); renderStudents(); renderAttendance(); renderStatistics(); showToast("ลบข้อมูลนักเรียนแล้ว");
+  }
+  function updateGradeOptions() {
+    const level = $("#studentLevel").value; const grades = level === "ม.ต้น" ? ["ม.1", "ม.2", "ม.3"] : ["ม.4", "ม.5", "ม.6"];
+    const select = $("#studentGrade"); const current = select.value; select.replaceChildren();
+    grades.forEach(grade => { const option = document.createElement("option"); option.value = grade; option.textContent = grade; select.append(option); });
+    if (grades.includes(current)) select.value = current;
+  }
+  function openStudentDialog(student = null) {
+    $("#studentForm").reset(); $("#formError").textContent = ""; $("#studentId").value = student ? String(student.id) : "";
+    $("#dialogTitle").textContent = student ? "แก้ไขข้อมูลนักเรียน" : "เพิ่มนักเรียน";
+    $("#studentLevel").value = student?.level || "ม.ต้น"; updateGradeOptions();
+    $("#studentCode").value = student?.code || ""; $("#studentName").value = student?.name || ""; $("#studentGrade").value = student?.grade || "ม.1";
+    $("#studentRoom").value = student?.room || "1"; $("#studentColor").value = student?.color || "สีเหลือง";
+    $("#studentDialog").showModal();
+  }
+  function submitStudent(event) {
+    event.preventDefault(); const idValue = $("#studentId").value; const code = $("#studentCode").value.trim(); const name = $("#studentName").value.trim(); const room = $("#studentRoom").value.trim();
+    if (!code || !name || !room) { $("#formError").textContent = "กรุณากรอกข้อมูลให้ครบทุกช่อง"; return; }
+    if (students.some(s => s.code.toLocaleLowerCase() === code.toLocaleLowerCase() && String(s.id) !== idValue)) { $("#formError").textContent = "เลขประจำตัวนี้มีอยู่แล้ว"; return; }
+    const student = { id: idValue ? Number(idValue) : Math.max(0, ...students.map(s => Number(s.id) || 0)) + 1, code, name, level: $("#studentLevel").value, grade: $("#studentGrade").value, room, color: $("#studentColor").value };
+    if (idValue) students = students.map(s => s.id === student.id ? student : s); else students.push(student);
+    saveStudents(); $("#studentDialog").close(); updateDashboard(); renderStudents(); renderAttendance(); renderStatistics(); showToast(idValue ? "บันทึกการแก้ไขแล้ว" : "เพิ่มนักเรียนแล้ว");
+  }
+  function renderAttendance() {
+    if (!$("#attendanceDate")) return; const date = $("#attendanceDate").value || localDateString(); $("#attendanceDate").value = date;
+    const body = $("#attendanceList"); body.replaceChildren();
+    const visibleStudents = studentsAtSelectedLevel().filter(student => selectedColor === "ทั้งหมด" || student.color === selectedColor);
+    visibleStudents.forEach(student => {
+      const row = document.createElement("tr");
+      [student.code, student.name, `${student.grade} / ห้อง ${student.room}`].forEach(value => { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); });
+      const colorCell = document.createElement("td"); const pill = document.createElement("span"); pill.className = `color-pill ${student.color === "สีแดง" ? "red" : "yellow"}`; pill.textContent = student.color; colorCell.append(pill); row.append(colorCell);
+      const statusCell = document.createElement("td"); const select = document.createElement("select"); select.className = "attendance-select";
+      [["มา", "มาเรียน"], ["ขาด", "ขาดเรียน"], ["ลา", "ลา"], ["สาย", "มาสาย"]].forEach(([value, label]) => { const option = document.createElement("option"); option.value = value; option.textContent = label; select.append(option); });
+      select.value = statusFor(date, student.id); select.setAttribute("aria-label", `สถานะ ${student.name}`);
+      select.addEventListener("change", () => { attendance[date] ||= {}; attendance[date][student.id] = select.value; saveAttendance(); updateDashboard(); renderStatistics(); updateAttendanceSummary(date); });
+      statusCell.append(select); row.append(statusCell); body.append(row);
+    });
+    updateAttendanceSummary(date);
+    updateFilterControls();
+  }
+  function updateAttendanceSummary(date) {
+    $("#attendanceSummary").replaceChildren();
+    const scope = studentsAtSelectedLevel().filter(student => selectedColor === "ทั้งหมด" || student.color === selectedColor);
+    [["มา", "มาเรียน"], ["ขาด", "ขาด"], ["ลา", "ลา"], ["สาย", "สาย"]].forEach(([status, label]) => { const pill = document.createElement("span"); pill.className = `status-pill ${({ "มา": "present", "ขาด": "absent", "ลา": "leave", "สาย": "late" })[status]}`; pill.textContent = `${label} ${scope.filter(student => statusFor(date, student.id) === status).length}`; $("#attendanceSummary").append(pill); });
+  }
+  function renderStatistics() {
+    if (!$("#statisticsDate")) return; const date = $("#statisticsDate").value || localDateString(); $("#statisticsDate").value = date;
+    $("#statisticsLabel").textContent = new Date(`${date}T00:00:00`).toLocaleDateString("th-TH", { dateStyle: "long" });
+    const data = [["มาเรียน", "มา", "present"], ["ขาดเรียน", "ขาด", "absent"], ["ลา", "ลา", "leave"], ["มาสาย", "สาย", "late"]];
+    [["ม.ต้น", "junior"], ["ม.ปลาย", "senior"]].forEach(([level, prefix]) => {
+      const levelStudents = students.filter(student => student.level === level);
+      const cards = $(`#${prefix}StatsCards`); const bars = $(`#${prefix}Bars`);
+      cards.replaceChildren(); bars.replaceChildren();
+      $(`#${prefix}Total`).textContent = `นักเรียน ${levelStudents.length} คน`;
+      data.forEach(([label, status, className]) => {
+        const count = levelStudents.filter(student => statusFor(date, student.id) === status).length;
+        const percent = levelStudents.length ? Math.round(count / levelStudents.length * 100) : 0;
+        const card = document.createElement("article"); card.className = "stat-card"; const icon = document.createElement("span"); icon.className = `stat-icon ${className === "present" ? "green" : className === "absent" ? "red" : className === "late" ? "yellow" : "blue"}`; icon.textContent = className === "present" ? "✓" : "•";
+        const details = document.createElement("div"); const title = document.createElement("p"); title.textContent = label; const value = document.createElement("strong"); value.textContent = count; const suffix = document.createElement("small"); suffix.textContent = `คน · ${percent}%`; details.append(title, value, suffix); card.append(icon, details); cards.append(card);
+        const row = document.createElement("div"); row.className = "bar-row"; const name = document.createElement("span"); name.textContent = label; const track = document.createElement("div"); track.className = "bar-track"; const fill = document.createElement("div"); fill.className = `bar-fill ${className}`; fill.style.width = `${percent}%`; track.append(fill); const valueText = document.createElement("span"); valueText.textContent = `${count} คน (${percent}%)`; row.append(name, track, valueText); bars.append(row);
+      });
+    });
+  }
+  function init() {
+    saveStudents(); saveAttendance();
+    $("#attendanceDate").value = localDateString(); $("#statisticsDate").value = localDateString();
+    $$('[data-page]').forEach(button => button.addEventListener("click", () => showPage(button.dataset.page)));
+    $$('[data-page-link]').forEach(link => link.addEventListener("click", () => showPage(link.dataset.pageLink)));
+    $$('[data-level]').forEach(button => button.addEventListener("click", () => { selectedLevel = button.dataset.level; renderStudents(); renderAttendance(); }));
+    $$('[data-color]').forEach(button => button.addEventListener("click", () => { selectedColor = button.dataset.color; renderStudents(); renderAttendance(); }));
+    $("#searchInput").addEventListener("input", renderStudents);
+    $("#addStudentButton").addEventListener("click", () => openStudentDialog()); $("#studentLevel").addEventListener("change", updateGradeOptions);
+    $("#studentForm").addEventListener("submit", submitStudent); $("#closeDialogButton").addEventListener("click", () => $("#studentDialog").close()); $("#cancelDialogButton").addEventListener("click", () => $("#studentDialog").close());
+    $("#attendanceDate").addEventListener("change", renderAttendance); $("#statisticsDate").addEventListener("change", renderStatistics);
+    updateDashboard(); renderStudents(); renderAttendance(); renderStatistics(); showPage("dashboard");
+  }
+  document.addEventListener("DOMContentLoaded", init, { once: true });
+})();
