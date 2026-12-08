@@ -69,7 +69,7 @@
   async function connectCloud() {
     const config = window.STUDENT_APP_SUPABASE;
     if (!config || !config.url || !config.publishableKey || config.url.includes("ใส่_") || config.publishableKey.includes("ใส่_")) {
-      $("#syncStatus").innerHTML = '<span class="dot"></span> ยังไม่ตั้งค่าซิงก์';
+      $("#syncStatus").innerHTML = '<span class="dot"></span> ใช้ข้อมูลในเครื่อง';
       return;
     }
     if (!window.supabase?.createClient) throw new Error("โหลด Supabase client ไม่สำเร็จ");
@@ -79,19 +79,19 @@
     if (data) {
       if (Array.isArray(data.students)) students = data.students;
       if (data.attendance && typeof data.attendance === "object" && !Array.isArray(data.attendance)) attendance = data.attendance;
-      safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance);
     } else {
-      // ย้ายข้อมูลจำลองที่อยู่ในเครื่องแรกเข้าสู่ฐานข้อมูลกลางครั้งแรก
       const { error: insertError } = await supabaseClient.from(CLOUD_TABLE).insert({ id: 1, students, attendance });
       if (insertError) throw insertError;
     }
+    safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance);
+    updateDashboard(); renderStudents(); renderAttendance(); renderStatistics();
     $("#syncStatus").innerHTML = '<span class="dot"></span> เชื่อมฐานข้อมูลแล้ว';
     supabaseClient.channel("student-attendance-demo-sync")
       .on("postgres_changes", { event: "*", schema: "public", table: CLOUD_TABLE }, payload => {
         const remote = payload.new;
         if (!remote || remote.id !== 1) return;
-        if (!Array.isArray(remote.students) || !remote.attendance || typeof remote.attendance !== "object") return;
-        students = remote.students; attendance = remote.attendance;
+        if (Array.isArray(remote.students)) students = remote.students;
+        if (remote.attendance && typeof remote.attendance === "object") attendance = remote.attendance;
         safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance);
         updateDashboard(); renderStudents(); renderAttendance(); renderStatistics();
         $("#syncStatus").innerHTML = '<span class="dot"></span> อัปเดตจากอีกเครื่องแล้ว';
@@ -181,6 +181,63 @@
     if (idValue) students = students.map(s => s.id === student.id ? student : s); else students.push(student);
     saveStudents(); $("#studentDialog").close(); updateDashboard(); renderStudents(); renderAttendance(); renderStatistics(); showToast(idValue ? "บันทึกการแก้ไขแล้ว" : "เพิ่มนักเรียนแล้ว");
   }
+  function splitImportLine(line) {
+    if (line.includes("\t")) return line.split("\t").map(value => value.trim());
+    const fields = []; let value = ""; let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const char = line[i];
+      if (char === '"' && line[i + 1] === '"' && quoted) { value += '"'; i++; }
+      else if (char === '"') quoted = !quoted;
+      else if (char === "," && !quoted) { fields.push(value.trim()); value = ""; }
+      else value += char;
+    }
+    fields.push(value.trim());
+    return fields;
+  }
+  function submitBulkStudents(event) {
+    event.preventDefault();
+    const text = $("#bulkStudentData").value.replace(/^\uFEFF/, "");
+    const rows = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const seenCodes = new Set(students.map(student => String(student.code).trim()));
+    const imported = []; let duplicateCount = 0; let invalidCount = 0;
+    for (const [index, line] of rows.entries()) {
+      const [codeValue = "", nameValue = "", classValue = "", colorValue = ""] = splitImportLine(line);
+      const code = codeValue.trim(); const name = nameValue.trim();
+      if (index === 0 && /เลข|รหัส|student/i.test(code)) continue;
+      const classMatch = classValue.trim().match(/^(?:ม\.?\s*)?([1-6])\s*\/\s*(\d+)$/);
+      if (!code || !name || !classMatch) { invalidCount++; continue; }
+      if (seenCodes.has(code)) { duplicateCount++; continue; }
+      seenCodes.add(code);
+      const gradeNumber = Number(classMatch[1]);
+      const color = /แดง|red/i.test(colorValue) ? "สีแดง" : /เหลือง|yellow/i.test(colorValue) ? "สีเหลือง" : $("#bulkColor").value;
+      imported.push({
+        id: 0, code, name,
+        level: gradeNumber <= 3 ? "ม.ต้น" : "ม.ปลาย",
+        grade: `ม.${gradeNumber}`,
+        room: classMatch[2], color
+      });
+    }
+    if (!imported.length) {
+      $("#bulkError").textContent = invalidCount ? "อ่านข้อมูลไม่สำเร็จ ตรวจรูปแบบ เลขประจำตัว [แท็บ] ชื่อ [แท็บ] ม.1/6" : "เลขประจำตัวในรายการมีอยู่ในระบบแล้ว";
+      return;
+    }
+    if (imported.length > 3000) { $("#bulkError").textContent = "เพิ่มได้ไม่เกิน 3,000 คนต่อครั้ง กรุณาแบ่งไฟล์เป็นชุดย่อย"; return; }
+    let nextId = Math.max(0, ...students.map(student => Number(student.id) || 0));
+    imported.forEach(student => { student.id = ++nextId; });
+    students.push(...imported);
+    saveStudents(); updateDashboard(); renderStudents(); renderAttendance(); renderStatistics();
+    $("#bulkStudentDialog").close();
+    const notes = [];
+    if (duplicateCount) notes.push(`ข้ามเลขซ้ำ ${duplicateCount} คน`);
+    if (invalidCount) notes.push(`ข้ามรูปแบบไม่ถูกต้อง ${invalidCount} แถว`);
+    showToast(`เพิ่ม ${imported.length} คน${notes.length ? ` · ${notes.join(" · ")}` : ""}`);
+  }
+  async function loadBulkFile(event) {
+    const file = event.target.files?.[0]; event.target.value = "";
+    if (!file) return;
+    $("#bulkStudentData").value = await file.text();
+    $("#bulkError").textContent = `อ่านไฟล์ ${file.name} แล้ว กด “เพิ่มรายชื่อ” เพื่อบันทึก`;
+  }
   function renderAttendance() {
     if (!$("#attendanceDate")) return; const date = $("#attendanceDate").value || localDateString(); $("#attendanceDate").value = date;
     const body = $("#attendanceList"); body.replaceChildren();
@@ -228,6 +285,12 @@
     $$('[data-level]').forEach(button => button.addEventListener("click", () => { selectedLevel = button.dataset.level; renderStudents(); renderAttendance(); }));
     $$('[data-color]').forEach(button => button.addEventListener("click", () => { selectedColor = button.dataset.color; renderStudents(); renderAttendance(); }));
     $("#searchInput").addEventListener("input", renderStudents);
+    $("#bulkAddButton").addEventListener("click", () => { $("#bulkStudentData").value = ""; $("#bulkError").textContent = ""; $("#bulkStudentDialog").showModal(); });
+    $("#bulkStudentForm").addEventListener("submit", submitBulkStudents);
+    $("#closeBulkDialogButton").addEventListener("click", () => $("#bulkStudentDialog").close());
+    $("#cancelBulkDialogButton").addEventListener("click", () => $("#bulkStudentDialog").close());
+    $("#chooseBulkFileButton").addEventListener("click", () => $("#bulkFileInput").click());
+    $("#bulkFileInput").addEventListener("change", loadBulkFile);
     $("#addStudentButton").addEventListener("click", () => openStudentDialog()); $("#studentLevel").addEventListener("change", updateGradeOptions);
     $("#studentForm").addEventListener("submit", submitStudent); $("#closeDialogButton").addEventListener("click", () => $("#studentDialog").close()); $("#cancelDialogButton").addEventListener("click", () => $("#studentDialog").close());
     $("#attendanceDate").addEventListener("change", renderAttendance); $("#statisticsDate").addEventListener("change", renderStatistics);
@@ -236,7 +299,7 @@
       console.error("Supabase connection failed:", error);
       supabaseClient = null;
       $("#syncStatus").innerHTML = '<span class="dot"></span> เชื่อมฐานข้อมูลไม่สำเร็จ';
-      showToast("เชื่อมฐานข้อมูลไม่ได้ ตรวจสอบ URL, key และการตั้งค่าฐานข้อมูล");
+      showToast("เชื่อมต่อฐานข้อมูลไม่ได้ ข้อมูลนี้ยังอยู่ในเครื่อง");
     }
     saveStudents(); saveAttendance();
     updateDashboard(); renderStudents(); renderAttendance(); renderStatistics(); showPage("dashboard");

@@ -26,7 +26,7 @@
         <button class="nav-link" type="button" data-page="attendance"><span>✓</span> เช็กชื่อประจำวัน</button>
         <button class="nav-link" type="button" data-page="statistics"><span>▥</span> สถิติการเข้าเรียน</button>
       </nav>
-      <div class="sidebar-note"><strong></strong><pข้อมูลจัดเก็บไว้ในเบราว์เซอร์นี้เท่านั้น</p></div>
+      <div class="sidebar-note"><strong>โหมดตัวอย่าง</strong><p>ข้อมูลตัวอย่างจัดเก็บไว้ในเบราว์เซอร์หรือฐานข้อมูลที่ตั้งค่าไว้</p></div>
     </aside>
     <main class="main-content">
       <section id="dashboardPage" class="page" aria-labelledby="dashboardTitle">
@@ -46,7 +46,7 @@
       </section>
 
       <section id="studentsPage" class="page" hidden aria-labelledby="studentsTitle">
-        <div class="page-heading heading-row"><div><p class="eyebrow">STUDENT DIRECTORY</p><h1 id="studentsTitle">รายชื่อนักเรียน</h1><p>ค้นหาและจัดการข้อมูลนักเรียนในระบบ</p></div><button class="primary-button" type="button" id="addStudentButton">＋ เพิ่มนักเรียน</button></div>
+        <div class="page-heading heading-row"><div><p class="eyebrow">STUDENT DIRECTORY</p><h1 id="studentsTitle">รายชื่อนักเรียน</h1><p>ค้นหาและจัดการข้อมูลนักเรียนในระบบ</p></div><div class="heading-actions"><button class="secondary-button" type="button" id="bulkAddButton">เพิ่มหลายคน</button><button class="primary-button" type="button" id="addStudentButton">＋ เพิ่มนักเรียน</button></div></div>
         <section class="panel">
           <div class="toolbar"><label class="search-box"><span>⌕</span><input id="searchInput" type="search" placeholder="ค้นหาชื่อหรือเลขประจำตัว" autocomplete="off"></label></div>
           <div class="filter-tabs level-tabs" role="group" aria-label="เลือกระดับชั้น"><button type="button" class="filter-tab active" data-level="ทั้งหมด">ทุกระดับ</button><button type="button" class="filter-tab" data-level="ม.ต้น">ม.ต้น</button><button type="button" class="filter-tab" data-level="ม.ปลาย">ม.ปลาย</button></div>
@@ -83,6 +83,15 @@
       <div class="form-row"><label>ระดับ<select id="studentLevel" name="level"><option>ม.ต้น</option><option>ม.ปลาย</option></select></label><label>ชั้นปี<select id="studentGrade" name="grade"></select></label><label>ห้อง<input id="studentRoom" name="room" inputmode="numeric" maxlength="4" required></label></div>
       <label>กลุ่มสี<select id="studentColor" name="color"><option>สีเหลือง</option><option>สีแดง</option></select></label>
       <p class="form-error" id="formError" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary-button" id="cancelDialogButton">ยกเลิก</button><button type="submit" class="primary-button">บันทึกข้อมูล</button></div>
+    </form>
+  </dialog>
+  <dialog id="bulkStudentDialog" class="student-dialog bulk-dialog">
+    <form id="bulkStudentForm" method="dialog">
+      <div class="dialog-heading"><div><p class="eyebrow">BULK ADD</p><h2>เพิ่มนักเรียนหลายคน</h2></div><button type="button" class="icon-button" id="closeBulkDialogButton" aria-label="ปิด">×</button></div>
+      <p class="bulk-help">วางข้อมูลทีละบรรทัด เรียงคอลัมน์: เลขประจำตัว · ชื่อ-นามสกุล · ชั้น/ห้อง เช่น ม.1/6 ใช้ข้อมูลทดลองเท่านั้น</p>
+      <textarea id="bulkStudentData" rows="9" spellcheck="false" placeholder="38123&#9;ชื่อ นามสกุล&#9;ม.1/6"></textarea>
+      <div class="bulk-tools"><label class="select-label"><span>สีของกลุ่ม</span><select id="bulkColor"><option>สีเหลือง</option><option>สีแดง</option></select></label><input id="bulkFileInput" type="file" accept=".txt,.tsv,.csv,text/plain,text/tab-separated-values,text/csv" hidden><button type="button" class="secondary-button" id="chooseBulkFileButton">เลือกไฟล์ TXT / TSV / CSV</button></div>
+      <p class="form-error" id="bulkError" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary-button" id="cancelBulkDialogButton">ยกเลิก</button><button type="submit" class="primary-button">เพิ่มรายชื่อ</button></div>
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
