@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#f6f8fc">
   <title>ระบบจัดการข้อมูลนักเรียน</title>
   <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -13,7 +15,7 @@
     <a class="brand" href="#dashboard" data-page-link="dashboard" aria-label="ไปหน้าภาพรวม">
       <span class="brand-mark">SC</span><span><strong>Student Care</strong><small>ระบบจัดการข้อมูลนักเรียน</small></span>
     </a>
-    <span class="demo-badge"><span class="dot"></span> </span>
+    <span class="demo-badge" id="syncStatus"><span class="dot"></span> กำลังเตรียมระบบ</span>
   </header>
   <div class="app-shell">
     <aside class="sidebar" aria-label="เมนูหลัก">

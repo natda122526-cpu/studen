@@ -38,6 +38,9 @@
   let selectedColor = "ทั้งหมด";
   let selectedLevel = "ทั้งหมด";
   let toastTimer;
+  let supabaseClient = null;
+  let cloudSaveQueue = Promise.resolve();
+  const CLOUD_TABLE = "student_attendance_demo";
 
   function localDateString(date = new Date()) {
     const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -48,8 +51,53 @@
     toast.textContent = message; toast.classList.add("show");
     clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
   }
-  function saveStudents() { safeSet(STORAGE_KEY, students); }
-  function saveAttendance() { safeSet(ATTENDANCE_KEY, attendance); }
+  function saveCloudState() {
+    if (!supabaseClient) return;
+    const snapshot = { students, attendance };
+    cloudSaveQueue = cloudSaveQueue.then(async () => {
+      const { error } = await supabaseClient.from(CLOUD_TABLE).upsert({ id: 1, ...snapshot, updated_at: new Date().toISOString() });
+      if (error) throw error;
+      $("#syncStatus").innerHTML = '<span class="dot"></span> ซิงก์ข้อมูลแล้ว';
+    }).catch(error => {
+      console.error("Cloud sync failed:", error);
+      $("#syncStatus").innerHTML = '<span class="dot"></span> ซิงก์ไม่สำเร็จ';
+      showToast("เชื่อมต่อฐานข้อมูลไม่สำเร็จ ข้อมูลนี้ยังอยู่ในเครื่อง");
+    });
+  }
+  function saveStudents() { safeSet(STORAGE_KEY, students); saveCloudState(); }
+  function saveAttendance() { safeSet(ATTENDANCE_KEY, attendance); saveCloudState(); }
+  async function connectCloud() {
+    const config = window.STUDENT_APP_SUPABASE;
+    if (!config || !config.url || !config.publishableKey || config.url.includes("ใส่_") || config.publishableKey.includes("ใส่_")) {
+      $("#syncStatus").innerHTML = '<span class="dot"></span> ยังไม่ตั้งค่าซิงก์';
+      return;
+    }
+    if (!window.supabase?.createClient) throw new Error("โหลด Supabase client ไม่สำเร็จ");
+    supabaseClient = window.supabase.createClient(config.url, config.publishableKey);
+    const { data, error } = await supabaseClient.from(CLOUD_TABLE).select("students, attendance").eq("id", 1).maybeSingle();
+    if (error) throw error;
+    if (data) {
+      if (Array.isArray(data.students)) students = data.students;
+      if (data.attendance && typeof data.attendance === "object" && !Array.isArray(data.attendance)) attendance = data.attendance;
+      safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance);
+    } else {
+      // ย้ายข้อมูลจำลองที่อยู่ในเครื่องแรกเข้าสู่ฐานข้อมูลกลางครั้งแรก
+      const { error: insertError } = await supabaseClient.from(CLOUD_TABLE).insert({ id: 1, students, attendance });
+      if (insertError) throw insertError;
+    }
+    $("#syncStatus").innerHTML = '<span class="dot"></span> เชื่อมฐานข้อมูลแล้ว';
+    supabaseClient.channel("student-attendance-demo-sync")
+      .on("postgres_changes", { event: "*", schema: "public", table: CLOUD_TABLE }, payload => {
+        const remote = payload.new;
+        if (!remote || remote.id !== 1) return;
+        if (!Array.isArray(remote.students) || !remote.attendance || typeof remote.attendance !== "object") return;
+        students = remote.students; attendance = remote.attendance;
+        safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance);
+        updateDashboard(); renderStudents(); renderAttendance(); renderStatistics();
+        $("#syncStatus").innerHTML = '<span class="dot"></span> อัปเดตจากอีกเครื่องแล้ว';
+      })
+      .subscribe();
+  }
   function statusFor(date, studentId) { return attendance[date]?.[studentId] || "มา"; }
   function countStatus(date, status) { return students.filter(student => statusFor(date, student.id) === status).length; }
   function studentsAtSelectedLevel() { return students.filter(student => selectedLevel === "ทั้งหมด" || student.level === selectedLevel); }
@@ -173,8 +221,7 @@
       });
     });
   }
-  function init() {
-    saveStudents(); saveAttendance();
+  async function init() {
     $("#attendanceDate").value = localDateString(); $("#statisticsDate").value = localDateString();
     $$('[data-page]').forEach(button => button.addEventListener("click", () => showPage(button.dataset.page)));
     $$('[data-page-link]').forEach(link => link.addEventListener("click", () => showPage(link.dataset.pageLink)));
@@ -184,6 +231,14 @@
     $("#addStudentButton").addEventListener("click", () => openStudentDialog()); $("#studentLevel").addEventListener("change", updateGradeOptions);
     $("#studentForm").addEventListener("submit", submitStudent); $("#closeDialogButton").addEventListener("click", () => $("#studentDialog").close()); $("#cancelDialogButton").addEventListener("click", () => $("#studentDialog").close());
     $("#attendanceDate").addEventListener("change", renderAttendance); $("#statisticsDate").addEventListener("change", renderStatistics);
+    try { await connectCloud(); }
+    catch (error) {
+      console.error("Supabase connection failed:", error);
+      supabaseClient = null;
+      $("#syncStatus").innerHTML = '<span class="dot"></span> เชื่อมฐานข้อมูลไม่สำเร็จ';
+      showToast("เชื่อมฐานข้อมูลไม่ได้ ตรวจสอบ URL, key และการตั้งค่าฐานข้อมูล");
+    }
+    saveStudents(); saveAttendance();
     updateDashboard(); renderStudents(); renderAttendance(); renderStatistics(); showPage("dashboard");
   }
   document.addEventListener("DOMContentLoaded", init, { once: true });
