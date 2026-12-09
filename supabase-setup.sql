@@ -14,13 +14,13 @@ drop policy if exists "demo state writable by anyone" on public.student_attendan
 drop policy if exists "student state for approved users" on public.student_attendance_demo;
 
 grant usage on schema public to anon;
-grant select, insert, update, delete on public.student_attendance_demo to anon;
+grant select, insert, update, delete on public.student_attendance_demo to anon, authenticated;
 
 create policy "demo state readable by anyone"
-  on public.student_attendance_demo for select to anon using (true);
+  on public.student_attendance_demo for select to anon, authenticated using (true);
 
 create policy "demo state writable by anyone"
-  on public.student_attendance_demo for all to anon using (true) with check (true);
+  on public.student_attendance_demo for all to anon, authenticated using (true) with check (true);
 
 do $$
 begin

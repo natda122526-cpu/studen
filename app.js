@@ -49,7 +49,7 @@
   function showToast(message) {
     const toast = $("#toast"); if (!toast) return;
     toast.textContent = message; toast.classList.add("show");
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 6500);
   }
   function saveCloudState() {
     if (!supabaseClient) return;
@@ -61,7 +61,7 @@
     }).catch(error => {
       console.error("Cloud sync failed:", error);
       $("#syncStatus").innerHTML = '<span class="dot"></span> ซิงก์ไม่สำเร็จ';
-      showToast("เชื่อมต่อฐานข้อมูลไม่สำเร็จ ข้อมูลนี้ยังอยู่ในเครื่อง");
+      showToast(`ซิงก์ไม่สำเร็จ: ${error?.message || "ตรวจสอบการเชื่อมต่อ"}`);
     });
   }
   function saveStudents() { safeSet(STORAGE_KEY, students); saveCloudState(); }
@@ -73,7 +73,9 @@
       return;
     }
     if (!window.supabase?.createClient) throw new Error("โหลด Supabase client ไม่สำเร็จ");
-    supabaseClient = window.supabase.createClient(config.url, config.publishableKey);
+    supabaseClient = window.supabase.createClient(config.url, config.publishableKey, {
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
+    });
     const { data, error } = await supabaseClient.from(CLOUD_TABLE).select("students, attendance").eq("id", 1).maybeSingle();
     if (error) throw error;
     if (data) {
@@ -98,7 +100,10 @@
       })
       .subscribe();
   }
-  function statusFor(date, studentId) { return attendance[date]?.[studentId] || "มา"; }
+  function statusFor(date, studentId) {
+    const saved = attendance[date]?.[studentId];
+    return saved === "ลา" ? "ลากิจ" : saved || "มา";
+  }
   function countStatus(date, status) { return students.filter(student => statusFor(date, student.id) === status).length; }
   function studentsAtSelectedLevel() { return students.filter(student => selectedLevel === "ทั้งหมด" || student.level === selectedLevel); }
   function updateFilterControls() {
@@ -242,15 +247,24 @@
     if (!$("#attendanceDate")) return; const date = $("#attendanceDate").value || localDateString(); $("#attendanceDate").value = date;
     const body = $("#attendanceList"); body.replaceChildren();
     const visibleStudents = studentsAtSelectedLevel().filter(student => selectedColor === "ทั้งหมด" || student.color === selectedColor);
-    visibleStudents.forEach(student => {
+    const statusOptions = [["มา", "มา", "present"], ["ขาด", "ขาด", "absent"], ["ลาป่วย", "ลาป่วย", "sick"], ["ลากิจ", "ลากิจ", "personal"], ["สาย", "สาย", "late"]];
+    visibleStudents.forEach((student, index) => {
       const row = document.createElement("tr");
-      [student.code, student.name, `${student.grade} / ห้อง ${student.room}`].forEach(value => { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); });
-      const colorCell = document.createElement("td"); const pill = document.createElement("span"); pill.className = `color-pill ${student.color === "สีแดง" ? "red" : "yellow"}`; pill.textContent = student.color; colorCell.append(pill); row.append(colorCell);
-      const statusCell = document.createElement("td"); const select = document.createElement("select"); select.className = "attendance-select";
-      [["มา", "มาเรียน"], ["ขาด", "ขาดเรียน"], ["ลา", "ลา"], ["สาย", "มาสาย"]].forEach(([value, label]) => { const option = document.createElement("option"); option.value = value; option.textContent = label; select.append(option); });
-      select.value = statusFor(date, student.id); select.setAttribute("aria-label", `สถานะ ${student.name}`);
-      select.addEventListener("change", () => { attendance[date] ||= {}; attendance[date][student.id] = select.value; saveAttendance(); updateDashboard(); renderStatistics(); updateAttendanceSummary(date); });
-      statusCell.append(select); row.append(statusCell); body.append(row);
+      const numberCell = document.createElement("td"); numberCell.className = "attendance-number"; numberCell.textContent = String(index + 1); row.append(numberCell);
+      const codeCell = document.createElement("td"); codeCell.textContent = student.code; row.append(codeCell);
+      const nameCell = document.createElement("td"); nameCell.className = "attendance-name"; nameCell.textContent = student.name; row.append(nameCell);
+      const statusCell = document.createElement("td"); const group = document.createElement("div"); group.className = "attendance-options"; group.setAttribute("role", "group"); group.setAttribute("aria-label", `สถานะการเข้าเรียนของ ${student.name}`);
+      const savedStatus = statusFor(date, student.id);
+      statusOptions.forEach(([value, label, tone]) => {
+        const button = document.createElement("button"); button.type = "button"; button.className = `attendance-choice ${tone}${savedStatus === value ? " is-selected" : ""}`; button.textContent = label; button.dataset.status = value; button.setAttribute("aria-pressed", String(savedStatus === value));
+        button.addEventListener("click", () => {
+          attendance[date] ||= {}; attendance[date][student.id] = value; saveAttendance();
+          $$(".attendance-choice", group).forEach(choice => { const selected = choice === button; choice.classList.toggle("is-selected", selected); choice.setAttribute("aria-pressed", String(selected)); });
+          updateDashboard(); renderStatistics(); updateAttendanceSummary(date);
+        });
+        group.append(button);
+      });
+      statusCell.append(group); row.append(statusCell); body.append(row);
     });
     updateAttendanceSummary(date);
     updateFilterControls();
@@ -258,12 +272,12 @@
   function updateAttendanceSummary(date) {
     $("#attendanceSummary").replaceChildren();
     const scope = studentsAtSelectedLevel().filter(student => selectedColor === "ทั้งหมด" || student.color === selectedColor);
-    [["มา", "มาเรียน"], ["ขาด", "ขาด"], ["ลา", "ลา"], ["สาย", "สาย"]].forEach(([status, label]) => { const pill = document.createElement("span"); pill.className = `status-pill ${({ "มา": "present", "ขาด": "absent", "ลา": "leave", "สาย": "late" })[status]}`; pill.textContent = `${label} ${scope.filter(student => statusFor(date, student.id) === status).length}`; $("#attendanceSummary").append(pill); });
+    [["มา", "มา"], ["ขาด", "ขาด"], ["ลาป่วย", "ลาป่วย"], ["ลากิจ", "ลากิจ"], ["สาย", "สาย"]].forEach(([status, label]) => { const pill = document.createElement("span"); pill.className = `status-pill ${({ "มา": "present", "ขาด": "absent", "ลาป่วย": "sick", "ลากิจ": "leave", "สาย": "late" })[status]}`; pill.textContent = `${label} ${scope.filter(student => statusFor(date, student.id) === status).length}`; $("#attendanceSummary").append(pill); });
   }
   function renderStatistics() {
     if (!$("#statisticsDate")) return; const date = $("#statisticsDate").value || localDateString(); $("#statisticsDate").value = date;
     $("#statisticsLabel").textContent = new Date(`${date}T00:00:00`).toLocaleDateString("th-TH", { dateStyle: "long" });
-    const data = [["มาเรียน", "มา", "present"], ["ขาดเรียน", "ขาด", "absent"], ["ลา", "ลา", "leave"], ["มาสาย", "สาย", "late"]];
+    const data = [["มาเรียน", "มา", "present"], ["ขาดเรียน", "ขาด", "absent"], ["ลาป่วย", "ลาป่วย", "sick"], ["ลากิจ", "ลากิจ", "leave"], ["มาสาย", "สาย", "late"]];
     [["ม.ต้น", "junior"], ["ม.ปลาย", "senior"]].forEach(([level, prefix]) => {
       const levelStudents = students.filter(student => student.level === level);
       const cards = $(`#${prefix}StatsCards`); const bars = $(`#${prefix}Bars`);
@@ -299,7 +313,7 @@
       console.error("Supabase connection failed:", error);
       supabaseClient = null;
       $("#syncStatus").innerHTML = '<span class="dot"></span> เชื่อมฐานข้อมูลไม่สำเร็จ';
-      showToast("เชื่อมต่อฐานข้อมูลไม่ได้ ข้อมูลนี้ยังอยู่ในเครื่อง");
+      showToast(`เชื่อมต่อไม่ได้: ${error?.message || "ตรวจสอบ URL, key และการตั้งค่าตาราง"}`);
     }
     saveStudents(); saveAttendance();
     updateDashboard(); renderStudents(); renderAttendance(); renderStatistics(); showPage("dashboard");
