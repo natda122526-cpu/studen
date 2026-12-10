@@ -102,7 +102,9 @@
   }
   function statusFor(date, studentId) {
     const saved = attendance[date]?.[studentId];
-    return saved === "ลา" ? "ลากิจ" : saved || "มา";
+    if (["ขาด", "ลา", "ลาป่วย", "ลากิจ"].includes(saved)) return "ขาด";
+    if (["สาย", "มา"].includes(saved)) return "มา";
+    return saved || "มา";
   }
   function countStatus(date, status) { return students.filter(student => statusFor(date, student.id) === status).length; }
   function studentsAtSelectedLevel() { return students.filter(student => selectedLevel === "ทั้งหมด" || student.level === selectedLevel); }
@@ -247,12 +249,14 @@
     if (!$("#attendanceDate")) return; const date = $("#attendanceDate").value || localDateString(); $("#attendanceDate").value = date;
     const body = $("#attendanceList"); body.replaceChildren();
     const visibleStudents = studentsAtSelectedLevel().filter(student => selectedColor === "ทั้งหมด" || student.color === selectedColor);
-    const statusOptions = [["มา", "มา", "present"], ["ขาด", "ขาด", "absent"], ["ลาป่วย", "ลาป่วย", "sick"], ["ลากิจ", "ลากิจ", "personal"], ["สาย", "สาย", "late"]];
+    const statusOptions = [["มา", "มา", "present"], ["ขาด", "ขาด", "absent"]];
     visibleStudents.forEach((student, index) => {
       const row = document.createElement("tr");
       const numberCell = document.createElement("td"); numberCell.className = "attendance-number"; numberCell.textContent = String(index + 1); row.append(numberCell);
       const codeCell = document.createElement("td"); codeCell.textContent = student.code; row.append(codeCell);
       const nameCell = document.createElement("td"); nameCell.className = "attendance-name"; nameCell.textContent = student.name; row.append(nameCell);
+      const gradeCell = document.createElement("td"); gradeCell.textContent = student.grade || "—"; row.append(gradeCell);
+      const roomCell = document.createElement("td"); roomCell.textContent = student.room || "—"; row.append(roomCell);
       const statusCell = document.createElement("td"); const group = document.createElement("div"); group.className = "attendance-options"; group.setAttribute("role", "group"); group.setAttribute("aria-label", `สถานะการเข้าเรียนของ ${student.name}`);
       const savedStatus = statusFor(date, student.id);
       statusOptions.forEach(([value, label, tone]) => {
@@ -272,12 +276,12 @@
   function updateAttendanceSummary(date) {
     $("#attendanceSummary").replaceChildren();
     const scope = studentsAtSelectedLevel().filter(student => selectedColor === "ทั้งหมด" || student.color === selectedColor);
-    [["มา", "มา"], ["ขาด", "ขาด"], ["ลาป่วย", "ลาป่วย"], ["ลากิจ", "ลากิจ"], ["สาย", "สาย"]].forEach(([status, label]) => { const pill = document.createElement("span"); pill.className = `status-pill ${({ "มา": "present", "ขาด": "absent", "ลาป่วย": "sick", "ลากิจ": "leave", "สาย": "late" })[status]}`; pill.textContent = `${label} ${scope.filter(student => statusFor(date, student.id) === status).length}`; $("#attendanceSummary").append(pill); });
+    [["มา", "มา"], ["ขาด", "ขาด"]].forEach(([status, label]) => { const pill = document.createElement("span"); pill.className = `status-pill ${({ "มา": "present", "ขาด": "absent" })[status]}`; pill.textContent = `${label} ${scope.filter(student => statusFor(date, student.id) === status).length}`; $("#attendanceSummary").append(pill); });
   }
   function renderStatistics() {
     if (!$("#statisticsDate")) return; const date = $("#statisticsDate").value || localDateString(); $("#statisticsDate").value = date;
     $("#statisticsLabel").textContent = new Date(`${date}T00:00:00`).toLocaleDateString("th-TH", { dateStyle: "long" });
-    const data = [["มาเรียน", "มา", "present"], ["ขาดเรียน", "ขาด", "absent"], ["ลาป่วย", "ลาป่วย", "sick"], ["ลากิจ", "ลากิจ", "leave"], ["มาสาย", "สาย", "late"]];
+    const data = [["มาเรียน", "มา", "present"], ["ขาดเรียน", "ขาด", "absent"]];
     [["ม.ต้น", "junior"], ["ม.ปลาย", "senior"]].forEach(([level, prefix]) => {
       const levelStudents = students.filter(student => student.level === level);
       const cards = $(`#${prefix}StatsCards`); const bars = $(`#${prefix}Bars`);
