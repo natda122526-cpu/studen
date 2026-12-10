@@ -104,7 +104,7 @@
     const saved = attendance[date]?.[studentId];
     if (["ขาด", "ลา", "ลาป่วย", "ลากิจ"].includes(saved)) return "ขาด";
     if (["สาย", "มา"].includes(saved)) return "มา";
-    return saved || "มา";
+    return saved || "ขาด";
   }
   function countStatus(date, status) { return students.filter(student => statusFor(date, student.id) === status).length; }
   function studentsAtSelectedLevel() { return students.filter(student => selectedLevel === "ทั้งหมด" || student.level === selectedLevel); }
