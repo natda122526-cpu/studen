@@ -37,9 +37,14 @@
   if (!attendance || typeof attendance !== "object" || Array.isArray(attendance)) attendance = {};
   let selectedColor = "ทั้งหมด";
   let selectedLevel = "ทั้งหมด";
+  const PAGE_SIZE = 100;
+  let studentPage = 0;
+  let attendancePage = 0;
   let toastTimer;
   let supabaseClient = null;
   let cloudSaveQueue = Promise.resolve();
+  let cloudSaveTimer = 0;
+  let localSaveTimer = 0;
   const CLOUD_TABLE = "student_attendance_demo";
 
   function localDateString(date = new Date()) {
@@ -53,19 +58,32 @@
   }
   function saveCloudState() {
     if (!supabaseClient) return;
-    const snapshot = { students, attendance };
-    cloudSaveQueue = cloudSaveQueue.then(async () => {
-      const { error } = await supabaseClient.from(CLOUD_TABLE).upsert({ id: 1, ...snapshot, updated_at: new Date().toISOString() });
-      if (error) throw error;
-      $("#syncStatus").innerHTML = '<span class="dot"></span> ซิงก์ข้อมูลแล้ว';
-    }).catch(error => {
-      console.error("Cloud sync failed:", error);
-      $("#syncStatus").innerHTML = '<span class="dot"></span> ซิงก์ไม่สำเร็จ';
-      showToast(`ซิงก์ไม่สำเร็จ: ${error?.message || "ตรวจสอบการเชื่อมต่อ"}`);
-    });
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = setTimeout(() => {
+      cloudSaveQueue = cloudSaveQueue.then(async () => {
+        const { error } = await supabaseClient.from(CLOUD_TABLE).upsert({ id: 1, students, attendance, updated_at: new Date().toISOString() });
+        if (error) throw error;
+        $("#syncStatus").innerHTML = '<span class="dot"></span> ซิงก์ข้อมูลแล้ว';
+      }).catch(error => {
+        console.error("Cloud sync failed:", error);
+        $("#syncStatus").innerHTML = '<span class="dot"></span> ซิงก์ไม่สำเร็จ';
+        showToast(`ซิงก์ไม่สำเร็จ: ${error?.message || "ตรวจสอบการเชื่อมต่อ"}`);
+      });
+    }, 350);
   }
-  function saveStudents() { safeSet(STORAGE_KEY, students); saveCloudState(); }
-  function saveAttendance() { safeSet(ATTENDANCE_KEY, attendance); saveCloudState(); }
+  function saveLocally() {
+    clearTimeout(localSaveTimer);
+    localSaveTimer = setTimeout(() => { safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance); }, 150);
+  }
+  window.addEventListener("pagehide", () => {
+    if (localSaveTimer) { clearTimeout(localSaveTimer); safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance); }
+    if (cloudSaveTimer && supabaseClient) {
+      clearTimeout(cloudSaveTimer);
+      void supabaseClient.from(CLOUD_TABLE).upsert({ id: 1, students, attendance, updated_at: new Date().toISOString() });
+    }
+  });
+  function saveStudents() { saveLocally(); saveCloudState(); }
+  function saveAttendance() { saveLocally(); saveCloudState(); }
   async function connectCloud() {
     const config = window.STUDENT_APP_SUPABASE;
     if (!config || !config.url || !config.publishableKey || config.url.includes("ใส่_") || config.publishableKey.includes("ใส่_")) {
@@ -102,7 +120,8 @@
   }
   function statusFor(date, studentId) {
     const saved = attendance[date]?.[studentId];
-    if (["ขาด", "ลา", "ลาป่วย", "ลากิจ"].includes(saved)) return "ขาด";
+    if (["ขาด", "ลาป่วย", "ลากิจ"].includes(saved)) return "ขาด";
+    if (saved === "ลา") return "ลา";
     if (["สาย", "มา"].includes(saved)) return "มา";
     return saved || "ขาด";
   }
@@ -144,21 +163,26 @@
   function renderStudents() {
     const query = $("#searchInput").value.trim().toLocaleLowerCase("th");
     const filtered = studentsAtSelectedLevel().filter(student => (selectedColor === "ทั้งหมด" || student.color === selectedColor) && `${student.code} ${student.name} ${student.grade} ${student.room}`.toLocaleLowerCase("th").includes(query));
-    const body = $("#studentList"); body.replaceChildren();
+    const body = $("#studentList"); const fragment = document.createDocumentFragment();
     if (filtered.length === 0) {
-      const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 6; cell.textContent = "ไม่พบรายชื่อนักเรียน"; row.append(cell); body.append(row);
+      const row = document.createElement("tr"); const cell = document.createElement("td"); cell.colSpan = 6; cell.textContent = "ไม่พบรายชื่อนักเรียน"; row.append(cell); fragment.append(row);
     }
-    filtered.forEach(student => {
+    const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    studentPage = Math.min(studentPage, pageCount - 1);
+    filtered.slice(studentPage * PAGE_SIZE, (studentPage + 1) * PAGE_SIZE).forEach(student => {
       const row = document.createElement("tr");
       [student.code, student.name, student.grade, student.room].forEach(value => { const cell = document.createElement("td"); cell.textContent = value; row.append(cell); });
       const colorCell = document.createElement("td"); const pill = document.createElement("span"); pill.className = `color-pill ${student.color === "สีแดง" ? "red" : "yellow"}`; pill.textContent = student.color; colorCell.append(pill); row.append(colorCell);
       const actions = document.createElement("td"); actions.className = "actions-heading"; const wrapper = document.createElement("div"); wrapper.className = "row-actions";
       const edit = document.createElement("button"); edit.type = "button"; edit.className = "text-button"; edit.textContent = "แก้ไข"; edit.addEventListener("click", () => openStudentDialog(student));
       const remove = document.createElement("button"); remove.type = "button"; remove.className = "text-button delete"; remove.textContent = "ลบ"; remove.addEventListener("click", () => deleteStudent(student));
-      wrapper.append(edit, remove); actions.append(wrapper); row.append(actions); body.append(row);
+      wrapper.append(edit, remove); actions.append(wrapper); row.append(actions); fragment.append(row);
     });
+    body.replaceChildren(fragment);
     updateFilterControls();
     $("#studentResultCount").textContent = `แสดง ${filtered.length} จาก ${studentsAtSelectedLevel().length} คน`;
+    $("#studentPageLabel").textContent = `${studentPage + 1} / ${pageCount}`;
+    $("#studentPrev").disabled = studentPage === 0; $("#studentNext").disabled = studentPage >= pageCount - 1;
   }
   function deleteStudent(student) {
     if (!window.confirm(`ต้องการลบข้อมูลของ ${student.name} ใช่หรือไม่?`)) return;
@@ -247,10 +271,13 @@
   }
   function renderAttendance() {
     if (!$("#attendanceDate")) return; const date = $("#attendanceDate").value || localDateString(); $("#attendanceDate").value = date;
-    const body = $("#attendanceList"); body.replaceChildren();
+    const body = $("#attendanceList"); const fragment = document.createDocumentFragment();
     const visibleStudents = studentsAtSelectedLevel().filter(student => selectedColor === "ทั้งหมด" || student.color === selectedColor);
-    const statusOptions = [["มา", "มา", "present"], ["ขาด", "ขาด", "absent"]];
-    visibleStudents.forEach((student, index) => {
+    const statusOptions = [["มา", "มา", "present"], ["ขาด", "ขาด", "absent"], ["ลา", "ลา", "leave"]];
+    const pageCount = Math.max(1, Math.ceil(visibleStudents.length / PAGE_SIZE));
+    attendancePage = Math.min(attendancePage, pageCount - 1);
+    visibleStudents.slice(attendancePage * PAGE_SIZE, (attendancePage + 1) * PAGE_SIZE).forEach((student, pageIndex) => {
+      const index = attendancePage * PAGE_SIZE + pageIndex;
       const row = document.createElement("tr");
       const numberCell = document.createElement("td"); numberCell.className = "attendance-number"; numberCell.textContent = String(index + 1); row.append(numberCell);
       const codeCell = document.createElement("td"); codeCell.textContent = student.code; row.append(codeCell);
@@ -268,20 +295,24 @@
         });
         group.append(button);
       });
-      statusCell.append(group); row.append(statusCell); body.append(row);
+      statusCell.append(group); row.append(statusCell); fragment.append(row);
     });
+    body.replaceChildren(fragment);
+    $("#attendanceResultCount").textContent = `นักเรียน ${visibleStudents.length} คน`;
+    $("#attendancePageLabel").textContent = `${attendancePage + 1} / ${pageCount}`;
+    $("#attendancePrev").disabled = attendancePage === 0; $("#attendanceNext").disabled = attendancePage >= pageCount - 1;
     updateAttendanceSummary(date);
     updateFilterControls();
   }
   function updateAttendanceSummary(date) {
     $("#attendanceSummary").replaceChildren();
     const scope = studentsAtSelectedLevel().filter(student => selectedColor === "ทั้งหมด" || student.color === selectedColor);
-    [["มา", "มา"], ["ขาด", "ขาด"]].forEach(([status, label]) => { const pill = document.createElement("span"); pill.className = `status-pill ${({ "มา": "present", "ขาด": "absent" })[status]}`; pill.textContent = `${label} ${scope.filter(student => statusFor(date, student.id) === status).length}`; $("#attendanceSummary").append(pill); });
+    [["มา", "มา", "present"], ["ขาด", "ขาด", "absent"], ["ลา", "ลา", "leave"]].forEach(([status, label, tone]) => { const pill = document.createElement("span"); pill.className = `status-pill ${tone}`; pill.textContent = `${label} ${scope.filter(student => statusFor(date, student.id) === status).length}`; $("#attendanceSummary").append(pill); });
   }
   function renderStatistics() {
     if (!$("#statisticsDate")) return; const date = $("#statisticsDate").value || localDateString(); $("#statisticsDate").value = date;
     $("#statisticsLabel").textContent = new Date(`${date}T00:00:00`).toLocaleDateString("th-TH", { dateStyle: "long" });
-    const data = [["มาเรียน", "มา", "present"], ["ขาดเรียน", "ขาด", "absent"]];
+    const data = [["มาเรียน", "มา", "present"], ["ขาดเรียน", "ขาด", "absent"], ["ลา", "ลา", "leave"]];
     [["ม.ต้น", "junior"], ["ม.ปลาย", "senior"]].forEach(([level, prefix]) => {
       const levelStudents = students.filter(student => student.level === level);
       const cards = $(`#${prefix}StatsCards`); const bars = $(`#${prefix}Bars`);
@@ -300,9 +331,13 @@
     $("#attendanceDate").value = localDateString(); $("#statisticsDate").value = localDateString();
     $$('[data-page]').forEach(button => button.addEventListener("click", () => showPage(button.dataset.page)));
     $$('[data-page-link]').forEach(link => link.addEventListener("click", () => showPage(link.dataset.pageLink)));
-    $$('[data-level]').forEach(button => button.addEventListener("click", () => { selectedLevel = button.dataset.level; renderStudents(); renderAttendance(); }));
-    $$('[data-color]').forEach(button => button.addEventListener("click", () => { selectedColor = button.dataset.color; renderStudents(); renderAttendance(); }));
-    $("#searchInput").addEventListener("input", renderStudents);
+    $$('[data-level]').forEach(button => button.addEventListener("click", () => { selectedLevel = button.dataset.level; studentPage = 0; attendancePage = 0; renderStudents(); renderAttendance(); }));
+    $$('[data-color]').forEach(button => button.addEventListener("click", () => { selectedColor = button.dataset.color; studentPage = 0; attendancePage = 0; renderStudents(); renderAttendance(); }));
+    $("#searchInput").addEventListener("input", () => { studentPage = 0; renderStudents(); });
+    $("#studentPrev").addEventListener("click", () => { studentPage--; renderStudents(); });
+    $("#studentNext").addEventListener("click", () => { studentPage++; renderStudents(); });
+    $("#attendancePrev").addEventListener("click", () => { attendancePage--; renderAttendance(); });
+    $("#attendanceNext").addEventListener("click", () => { attendancePage++; renderAttendance(); });
     $("#bulkAddButton").addEventListener("click", () => { $("#bulkStudentData").value = ""; $("#bulkError").textContent = ""; $("#bulkStudentDialog").showModal(); });
     $("#bulkStudentForm").addEventListener("submit", submitBulkStudents);
     $("#closeBulkDialogButton").addEventListener("click", () => $("#bulkStudentDialog").close());
