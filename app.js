@@ -35,6 +35,7 @@
   if (!Array.isArray(students)) students = createDemoStudents();
   let attendance = safeGet(ATTENDANCE_KEY, {});
   if (!attendance || typeof attendance !== "object" || Array.isArray(attendance)) attendance = {};
+  attendance.__versions ||= {};
   let selectedColor = "ทั้งหมด";
   let selectedLevel = "ทั้งหมด";
   const PAGE_SIZE = 100;
@@ -59,10 +60,17 @@
   function saveCloudState() {
     if (!supabaseClient) return;
     clearTimeout(cloudSaveTimer);
+    $("#syncStatus").innerHTML = '<span class="dot"></span> กำลังซิงก์ข้อมูล…';
     cloudSaveTimer = setTimeout(() => {
       cloudSaveQueue = cloudSaveQueue.then(async () => {
-        const { error } = await supabaseClient.from(CLOUD_TABLE).upsert({ id: 1, students, attendance, updated_at: new Date().toISOString() });
-        if (error) throw error;
+        let lastError;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const { error } = await supabaseClient.from(CLOUD_TABLE).upsert({ id: 1, students, attendance, updated_at: new Date().toISOString() });
+          if (!error) { lastError = null; break; }
+          lastError = error;
+          if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+        }
+        if (lastError) throw lastError;
         $("#syncStatus").innerHTML = '<span class="dot"></span> ซิงก์ข้อมูลแล้ว';
       }).catch(error => {
         console.error("Cloud sync failed:", error);
@@ -75,6 +83,25 @@
     clearTimeout(localSaveTimer);
     localSaveTimer = setTimeout(() => { safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance); }, 150);
   }
+  function mergeAttendance(remote, updatedAt = "") {
+    if (!remote || typeof remote !== "object" || Array.isArray(remote)) return;
+    const merged = { ...attendance, __versions: { ...(attendance.__versions || {}) } };
+    const fallback = Date.parse(updatedAt) || 0;
+    Object.entries(remote).forEach(([date, remoteDay]) => {
+      if (date === "__versions" || !remoteDay || typeof remoteDay !== "object" || Array.isArray(remoteDay)) return;
+      merged[date] = { ...(merged[date] || {}) };
+      merged.__versions[date] = { ...(merged.__versions[date] || {}) };
+      Object.entries(remoteDay).forEach(([studentId, status]) => {
+        const incomingTime = Number(remote.__versions?.[date]?.[studentId]) || fallback;
+        const currentTime = Number(merged.__versions[date][studentId]) || 0;
+        if (!(studentId in merged[date]) || incomingTime >= currentTime) {
+          merged[date][studentId] = status;
+          merged.__versions[date][studentId] = incomingTime;
+        }
+      });
+    });
+    attendance = merged;
+  }
   window.addEventListener("pagehide", () => {
     if (localSaveTimer) { clearTimeout(localSaveTimer); safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance); }
     if (cloudSaveTimer && supabaseClient) {
@@ -83,7 +110,18 @@
     }
   });
   function saveStudents() { saveLocally(); saveCloudState(); }
-  function saveAttendance() { saveLocally(); saveCloudState(); }
+  function saveAttendance(date, studentId, status) {
+    if (date && studentId != null && status) {
+      attendance[date] ||= {};
+      attendance[date][studentId] = status;
+      attendance.__versions ||= {};
+      attendance.__versions[date] ||= {};
+      attendance.__versions[date][studentId] = Date.now();
+      // บันทึกสถานะลงเครื่องทันที เพื่อลดโอกาสหายระหว่างรอซิงก์
+      safeSet(ATTENDANCE_KEY, attendance);
+    }
+    saveLocally(); saveCloudState();
+  }
   async function connectCloud() {
     const config = window.STUDENT_APP_SUPABASE;
     if (!config || !config.url || !config.publishableKey || config.url.includes("ใส่_") || config.publishableKey.includes("ใส่_")) {
@@ -98,7 +136,7 @@
     if (error) throw error;
     if (data) {
       if (Array.isArray(data.students)) students = data.students;
-      if (data.attendance && typeof data.attendance === "object" && !Array.isArray(data.attendance)) attendance = data.attendance;
+      mergeAttendance(data.attendance, data.updated_at);
     } else {
       const { error: insertError } = await supabaseClient.from(CLOUD_TABLE).insert({ id: 1, students, attendance });
       if (insertError) throw insertError;
@@ -106,12 +144,13 @@
     safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance);
     updateDashboard(); renderStudents(); renderAttendance(); renderStatistics();
     $("#syncStatus").innerHTML = '<span class="dot"></span> เชื่อมฐานข้อมูลแล้ว';
+    saveCloudState();
     supabaseClient.channel("student-attendance-demo-sync")
       .on("postgres_changes", { event: "*", schema: "public", table: CLOUD_TABLE }, payload => {
         const remote = payload.new;
         if (!remote || remote.id !== 1) return;
         if (Array.isArray(remote.students)) students = remote.students;
-        if (remote.attendance && typeof remote.attendance === "object") attendance = remote.attendance;
+        mergeAttendance(remote.attendance, remote.updated_at);
         safeSet(STORAGE_KEY, students); safeSet(ATTENDANCE_KEY, attendance);
         updateDashboard(); renderStudents(); renderAttendance(); renderStatistics();
         $("#syncStatus").innerHTML = '<span class="dot"></span> อัปเดตจากอีกเครื่องแล้ว';
@@ -289,7 +328,7 @@
       statusOptions.forEach(([value, label, tone]) => {
         const button = document.createElement("button"); button.type = "button"; button.className = `attendance-choice ${tone}${savedStatus === value ? " is-selected" : ""}`; button.textContent = label; button.dataset.status = value; button.setAttribute("aria-pressed", String(savedStatus === value));
         button.addEventListener("click", () => {
-          attendance[date] ||= {}; attendance[date][student.id] = value; saveAttendance();
+          saveAttendance(date, student.id, value);
           $$(".attendance-choice", group).forEach(choice => { const selected = choice === button; choice.classList.toggle("is-selected", selected); choice.setAttribute("aria-pressed", String(selected)); });
           updateDashboard(); renderStatistics(); updateAttendanceSummary(date);
         });
